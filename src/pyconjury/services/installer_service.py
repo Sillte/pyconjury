@@ -21,6 +21,7 @@ class _InstallPlan:
     install_source: str | Path
     links: tuple[tuple[Path, Path], ...]
     links_to_remove: tuple[tuple[Path, Path], ...]
+    workspace_cli_package_names: tuple[str, ...]
     force: bool
 
 
@@ -103,6 +104,9 @@ class ConjuryInstallService:
         package_file = storage.root_folder / f"{package_key}.toml"
         existing_package = _check_existing_package_file(package_file, package_skills)
         _check_skill_name_collisions(storage, package_key, skill_paths)
+        workspace_cli_package_names = (
+            tuple(searcher.get_workspace_cli_package_names()) if package_folder == skill_folder else ()
+        )
 
         if storage.root_folder.exists() and not storage.root_folder.is_dir():
             raise PyConjuryError(
@@ -149,6 +153,7 @@ class ConjuryInstallService:
             install_source=install_source,
             links=links,
             links_to_remove=tuple(links_to_remove),
+            workspace_cli_package_names=workspace_cli_package_names,
             force=force,
         )
 
@@ -160,7 +165,10 @@ class ConjuryInstallService:
 
         if not plan.force:
             plan.package_skills.write_toml_file(plan.package_file)
-        _install_tool(plan.install_source)
+        if plan.workspace_cli_package_names:
+            _install_tool(plan.install_source, with_executables_from=plan.workspace_cli_package_names)
+        else:
+            _install_tool(plan.install_source)
 
         link_creator = create_default_file_system_link_creator()
         for source, link_path in plan.links_to_remove:
@@ -224,7 +232,7 @@ def _is_github_source(source: str) -> bool:
     }
 
 
-def _install_tool(source: str | Path) -> None:
+def _install_tool(source: str | Path, *, with_executables_from: Sequence[str] = ()) -> None:
     if isinstance(source, Path):
         package_source = str(source)
     else:
@@ -237,8 +245,12 @@ def _install_tool(source: str | Path) -> None:
         else:
             package_source = f"git+{git_url}"
     try:
+        args = ["uv", "tool", "install", "--force", "--refresh"]
+        for package_name in with_executables_from:
+            args.extend(["--with-executables-from", package_name])
+        args.append(package_source)
         subprocess.run(
-            ["uv", "tool", "install", "--force", "--refresh", package_source],
+            args,
             check=True,
             capture_output=True,
             text=True,
@@ -248,5 +260,7 @@ def _install_tool(source: str | Path) -> None:
     except FileNotFoundError as error:
         raise PyConjuryError("uv is required to install the Python package but was not found.") from error
     except subprocess.CalledProcessError as error:
-        detail = (error.stderr or error.stdout or "").strip()
-        raise PyConjuryError(f"uv tool install failed: {detail or 'uv reported no details.'}") from error
+        output = "\n".join(part.strip() for part in (error.stdout, error.stderr) if part and part.strip())
+        detail = output or "uv reported no details."
+        formatted_detail = "\n".join(f"  {line}" for line in detail.splitlines())
+        raise PyConjuryError(f"uv tool install failed for {package_source}.\nuv output:\n{formatted_detail}") from error

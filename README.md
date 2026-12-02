@@ -102,6 +102,9 @@ When installing a uv workspace root, CLI commands declared by its workspace
 members are also considered. When installing a GitHub repository member with
 `#subdirectory=...`, Skills are searched across the entire repository and
 stored relative to the repository root.
+When installing a workspace root, the member packages that define CLI commands
+are passed to uv with `--with-executables-from` so the root itself does not
+need to define a CLI command.
 A `SKILL.md` is treated as public when it invokes one of those commands using
 `uvx` or `uv tool run`, optionally with `--from <package>`, or when a fenced
 code block contains a line beginning with one of those commands (optionally

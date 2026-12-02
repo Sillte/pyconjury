@@ -72,7 +72,9 @@ ignored = "ignored.cli:main"
         encoding="utf-8",
     )
 
-    assert SkillSearcher(tmp_path).get_cli_commands() == ["workspace-tool"]
+    searcher = SkillSearcher(tmp_path)
+    assert searcher.get_cli_commands() == ["workspace-tool"]
+    assert searcher.get_workspace_cli_package_names() == ["workspace-tool"]
 
 
 def test_get_cli_commands_returns_empty_when_project_has_no_scripts(tmp_path: Path) -> None:

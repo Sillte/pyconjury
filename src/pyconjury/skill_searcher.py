@@ -103,6 +103,29 @@ class SkillSearcher:
 
         return sorted(commands)
 
+    def get_workspace_cli_package_names(self) -> Sequence[str]:
+        workspace = self._read_workspace(self._package_folder)
+        if workspace is None:
+            return []
+
+        members, excludes = workspace
+        package_names: set[str] = set()
+        for member_pattern in members:
+            for member_folder in self._package_folder.glob(member_pattern):
+                if not member_folder.is_dir() or self._is_excluded_member(member_folder, excludes):
+                    continue
+                pyproject_path = member_folder / "pyproject.toml"
+                if not pyproject_path.is_file():
+                    continue
+                with pyproject_path.open("rb") as pyproject_file:
+                    project_metadata = tomllib.load(pyproject_file)
+                project = project_metadata.get("project", {})
+                scripts = project.get("scripts", {}) if isinstance(project, dict) else {}
+                package_name = project.get("name") if isinstance(project, dict) else None
+                if isinstance(package_name, str) and package_name and isinstance(scripts, dict) and scripts:
+                    package_names.add(package_name)
+        return sorted(package_names)
+
     def _read_cli_commands(self, package_folder: Path) -> Sequence[str]:
         pyproject_path = package_folder / "pyproject.toml"
         if not pyproject_path.exists():

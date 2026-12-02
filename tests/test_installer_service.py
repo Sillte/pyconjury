@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -430,6 +431,44 @@ def test_install_tool_passes_local_path_to_uv(monkeypatch, tmp_path: Path) -> No
     _install_tool(tmp_path)
 
     assert calls[0][0] == ["uv", "tool", "install", "--force", "--refresh", str(tmp_path)]
+
+
+def test_install_tool_includes_workspace_executables(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr("pyconjury.services.installer_service.subprocess.run", fake_run)
+
+    from pyconjury.services.installer_service import _install_tool
+
+    _install_tool(tmp_path, with_executables_from=("greetings", "hello-app"))
+
+    assert calls[0][0] == [
+        "uv",
+        "tool",
+        "install",
+        "--force",
+        "--refresh",
+        "--with-executables-from",
+        "greetings",
+        "--with-executables-from",
+        "hello-app",
+        str(tmp_path),
+    ]
+
+
+def test_install_tool_formats_uv_errors(monkeypatch, tmp_path: Path) -> None:
+    def fake_run(args, **kwargs):
+        raise subprocess.CalledProcessError(1, args, output="resolved packages", stderr="failed entrypoints")
+
+    monkeypatch.setattr("pyconjury.services.installer_service.subprocess.run", fake_run)
+
+    from pyconjury.services.installer_service import _install_tool
+
+    with pytest.raises(PyConjuryError, match=r"uv tool install failed for [\s\S]*uv output:\n  resolved packages\n  failed entrypoints"):
+        _install_tool(tmp_path)
 
 
 @pytest.mark.parametrize("identifier", ["source", "project_name"])
