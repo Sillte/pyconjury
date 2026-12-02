@@ -266,6 +266,62 @@ def test_install_local_python_project_registers_public_skills(monkeypatch, tmp_p
     assert PackageSkills.from_toml_file(storage_folder / "local-project.toml") == result
 
 
+def test_install_local_workspace_without_root_cli_installs_member_tool(monkeypatch, tmp_path: Path) -> None:
+    project_folder = tmp_path / "workspace"
+    project_folder.mkdir()
+    (project_folder / "pyproject.toml").write_text(
+        """
+[project]
+name = "workspace-root"
+version = "0.1.0"
+
+[tool.uv.workspace]
+members = ["packages/tool"]
+""",
+        encoding="utf-8",
+    )
+    member_folder = project_folder / "packages" / "tool"
+    member_folder.mkdir(parents=True)
+    (member_folder / "pyproject.toml").write_text(
+        """
+[project]
+name = "workspace-tool"
+version = "0.1.0"
+
+[project.scripts]
+workspace-tool = "workspace_tool.cli:main"
+""",
+        encoding="utf-8",
+    )
+    skill_folder = project_folder / "skills" / "root-skill"
+    skill_folder.mkdir(parents=True)
+    (skill_folder / "SKILL.md").write_text("Run `uvx workspace-tool --help`.", encoding="utf-8")
+    storage_folder = tmp_path / "pyconjury"
+    skills_folder = tmp_path / ".agents" / "skills"
+    install_calls: list[tuple[str | Path, tuple[str, ...]]] = []
+
+    def fake_install(source: str | Path, *, with_executables_from: tuple[str, ...] = ()) -> None:
+        install_calls.append((source, with_executables_from))
+
+    monkeypatch.setenv("PYCONJURY_HOME", str(storage_folder))
+    monkeypatch.setattr("pyconjury.services.installer_service._agents_skills_folder", lambda: skills_folder)
+    monkeypatch.setattr("pyconjury.services.installer_service._install_tool", fake_install)
+    monkeypatch.setattr(
+        "pyconjury.services.installer_service.create_default_file_system_link_creator",
+        lambda: SimpleNamespace(
+            validate_directory_link=lambda _target, _link_path: None,
+            create_directory_link=lambda _target, _link_path: None,
+        ),
+    )
+
+    ConjuryInstallService().install(project_folder)
+
+    assert install_calls == [(member_folder, ())]
+    registered = PackageSkills.from_toml_file(storage_folder / "workspace.toml")
+    assert registered.package_name == "workspace-root"
+    assert registered.tool_name == "workspace-tool"
+
+
 def test_force_install_replaces_same_source_skill_links_and_registration(monkeypatch, tmp_path: Path) -> None:
     project_folder = tmp_path / "local-project"
     project_folder.mkdir()
@@ -416,6 +472,14 @@ def test_install_tool_passes_github_url_to_uv(monkeypatch) -> None:
         "git+https://github.com/example/sample.git",
     ]
     assert calls[0][1]["errors"] == "replace"
+
+
+def test_workspace_member_source_preserves_github_revision(monkeypatch) -> None:
+    from pyconjury.services.installer_service import _workspace_member_source
+
+    assert _workspace_member_source(
+        "https://github.com/example/monorepo@main", Path("packages/greetings")
+    ) == "git+https://github.com/example/monorepo@main#subdirectory=packages/greetings"
 
 
 def test_install_tool_passes_local_path_to_uv(monkeypatch, tmp_path: Path) -> None:

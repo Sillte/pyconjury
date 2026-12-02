@@ -55,6 +55,7 @@ class ConjuryRemoveSkillService:
             package_link=package.package_link,
             skill_paths=remaining_skill_paths,
             package_name=package.package_name,
+            tool_name=package.tool_name,
         )
         source = _skill_folder_for(storage, package) / selected_skill.rel_path
         destination = _agents_skills_folder() / selected_skill.skill_name

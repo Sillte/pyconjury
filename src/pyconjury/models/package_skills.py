@@ -16,6 +16,7 @@ class PackageSkills(BaseModel, frozen=True):
     package_link: PackageLink
     skill_paths: Sequence[SkillPath]
     package_name: str | None = None
+    tool_name: str | None = None
 
     @classmethod
     def from_toml(cls, content: str) -> Self:

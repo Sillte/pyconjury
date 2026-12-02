@@ -69,16 +69,24 @@ class ConjuryUninstallService:
             key=str.casefold,
         )
 
-        package_names = {
+        registered_package_names = {
             _read_package_name(_package_folder_for(storage, package))
             if package.package_name is None
             else package.package_name
             for name, package in selected_packages
         }
-        normalized_package_names = {_normalize_package_name(name) for name in package_names}
+        normalized_package_names = {_normalize_package_name(name) for name in registered_package_names}
         if len(normalized_package_names) != 1:
             raise PyConjuryError(f"The selected registrations use different Python package names: {target!r}.")
-        package_name = next(iter(package_names))
+        tool_names = {
+            package.tool_name
+            or (_read_package_name(_package_folder_for(storage, package)) if package.package_name is None else package.package_name)
+            for _, package in selected_packages
+        }
+        normalized_tool_names = {_normalize_package_name(name) for name in tool_names}
+        if len(normalized_tool_names) != 1:
+            raise PyConjuryError(f"The selected registrations use different CLI tool names: {target!r}.")
+        package_name = next(iter(tool_names))
         selected_keys = {name for name, _ in selected_packages}
         shared_package = False
         for name, package in packages:

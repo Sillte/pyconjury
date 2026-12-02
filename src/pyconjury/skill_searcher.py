@@ -93,7 +93,6 @@ class SkillSearcher:
         workspace = self._read_workspace(self._package_folder)
         if workspace is None:
             return sorted(commands)
-
         members, excludes = workspace
         for member_pattern in members:
             for member_folder in self._package_folder.glob(member_pattern):
@@ -103,13 +102,19 @@ class SkillSearcher:
 
         return sorted(commands)
 
+    def get_project_cli_commands(self) -> Sequence[str]:
+        return self._read_cli_commands(self._package_folder)
+
     def get_workspace_cli_package_names(self) -> Sequence[str]:
+        return [name for name, _ in self.get_workspace_cli_packages()]
+
+    def get_workspace_cli_packages(self) -> Sequence[tuple[str, Path]]:
         workspace = self._read_workspace(self._package_folder)
         if workspace is None:
             return []
 
         members, excludes = workspace
-        package_names: set[str] = set()
+        packages: dict[str, Path] = {}
         for member_pattern in members:
             for member_folder in self._package_folder.glob(member_pattern):
                 if not member_folder.is_dir() or self._is_excluded_member(member_folder, excludes):
@@ -123,8 +128,8 @@ class SkillSearcher:
                 scripts = project.get("scripts", {}) if isinstance(project, dict) else {}
                 package_name = project.get("name") if isinstance(project, dict) else None
                 if isinstance(package_name, str) and package_name and isinstance(scripts, dict) and scripts:
-                    package_names.add(package_name)
-        return sorted(package_names)
+                    packages[package_name] = member_folder.relative_to(self._package_folder)
+        return sorted(packages.items())
 
     def _read_cli_commands(self, package_folder: Path) -> Sequence[str]:
         pyproject_path = package_folder / "pyproject.toml"

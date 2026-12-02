@@ -79,8 +79,9 @@ class ConjuryDoctorService:
             if check_package:
                 project_name = _check_package_source(package_file.stem, package, package_folder, issues)
                 registered_name = package.package_name or project_name
-                if registered_name:
-                    expected_tool_names.add(registered_name)
+                tool_name = package.tool_name or registered_name
+                if tool_name:
+                    expected_tool_names.add(tool_name)
 
             for skill_path in selected_skills:
                 skill_source = skill_folder / skill_path.rel_path
@@ -250,6 +251,7 @@ def _execute_prune_action(action: _PruneAction) -> None:
         package_link=action.package.package_link,
         skill_paths=[path for path in action.package.skill_paths if path not in removed_skill_paths],
         package_name=action.package.package_name,
+        tool_name=action.package.tool_name,
     )
     updated_package.write_toml_file(action.package_file)
 

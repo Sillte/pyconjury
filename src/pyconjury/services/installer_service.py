@@ -2,10 +2,11 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from pyconjury.infra.filesystem_link_creator import create_default_file_system_link_creator
 from pyconjury.models.errors import PyConjuryError
+from pyconjury.models.github_storage import GitHubLocalStorage
 from pyconjury.models.links import GithubPackageURL, LocalPackagePath, PackageLink, SkillPath
 from pyconjury.models.package_skills import PackageSkills
 from pyconjury.models.storage import PyconjuryStorage
@@ -21,7 +22,8 @@ class _InstallPlan:
     install_source: str | Path
     links: tuple[tuple[Path, Path], ...]
     links_to_remove: tuple[tuple[Path, Path], ...]
-    workspace_cli_package_names: tuple[str, ...]
+    workspace_cli_packages: tuple[tuple[str, Path], ...]
+    package_has_cli: bool
     force: bool
 
 
@@ -91,10 +93,14 @@ class ConjuryInstallService:
             raise PyConjuryError(f"No public Skills with an installed CLI command were found in {install_source}.")
 
         package_name = _read_package_name(package_folder)
+        workspace_cli_packages = tuple(searcher.get_workspace_cli_packages()) if package_folder == skill_folder else ()
+        package_has_cli = bool(searcher.get_project_cli_commands())
+        tool_name = package_name if package_has_cli or not workspace_cli_packages else workspace_cli_packages[0][0]
         package_skills = PackageSkills(
             package_link=package_link,
             skill_paths=skill_paths,
             package_name=package_name,
+            tool_name=None if tool_name == package_name else tool_name,
         )
         package_key = (
             storage.github_storage.parse_package_url(package_link.url).package_key
@@ -104,10 +110,6 @@ class ConjuryInstallService:
         package_file = storage.root_folder / f"{package_key}.toml"
         existing_package = _check_existing_package_file(package_file, package_skills)
         _check_skill_name_collisions(storage, package_key, skill_paths)
-        workspace_cli_package_names = (
-            tuple(searcher.get_workspace_cli_package_names()) if package_folder == skill_folder else ()
-        )
-
         if storage.root_folder.exists() and not storage.root_folder.is_dir():
             raise PyConjuryError(
                 f"Cannot create package storage because the path is not a directory: {storage.root_folder}"
@@ -153,7 +155,8 @@ class ConjuryInstallService:
             install_source=install_source,
             links=links,
             links_to_remove=tuple(links_to_remove),
-            workspace_cli_package_names=workspace_cli_package_names,
+            workspace_cli_packages=workspace_cli_packages,
+            package_has_cli=package_has_cli,
             force=force,
         )
 
@@ -165,8 +168,13 @@ class ConjuryInstallService:
 
         if not plan.force:
             plan.package_skills.write_toml_file(plan.package_file)
-        if plan.workspace_cli_package_names:
-            _install_tool(plan.install_source, with_executables_from=plan.workspace_cli_package_names)
+        if plan.workspace_cli_packages:
+            primary_source = plan.install_source
+            package_names = tuple(name for name, _ in plan.workspace_cli_packages)
+            if not plan.package_has_cli:
+                primary_source = _workspace_member_source(plan.install_source, plan.workspace_cli_packages[0][1])
+                package_names = package_names[1:]
+            _install_tool(primary_source, with_executables_from=package_names)
         else:
             _install_tool(plan.install_source)
 
@@ -230,6 +238,16 @@ def _is_github_source(source: str) -> bool:
         "https",
         "ssh",
     }
+
+
+def _workspace_member_source(source: str | Path, member_path: Path) -> str | Path:
+    if isinstance(source, Path):
+        return source / member_path
+
+    github_source = GitHubLocalStorage.parse_package_url(source)
+    if github_source.subdirectory is not None:
+        raise PyConjuryError("Cannot select a workspace member from a GitHub subdirectory source.")
+    return f"{github_source.tool_source}#subdirectory={quote(member_path.as_posix(), safe='/')}"
 
 
 def _install_tool(source: str | Path, *, with_executables_from: Sequence[str] = ()) -> None:
