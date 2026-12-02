@@ -15,12 +15,15 @@ from pyconjury.models.links import GithubPackageURL, SkillPath
 from pyconjury.models.package_skills import PackageSkills
 from pyconjury.models.storage import PyconjuryStorage
 
+from .service_helpers import _skill_folder_for
+
 
 @dataclass(frozen=True)
 class _PruneAction:
     package_file: Path
     package: PackageSkills
     package_folder: Path
+    skill_folder: Path
     skill_paths: tuple[SkillPath, ...]
     remove_package: bool
 
@@ -72,6 +75,7 @@ class ConjuryDoctorService:
 
         for package_file, package, selected_skills in selected_packages:
             package_folder = _package_folder_for(storage_folder, package)
+            skill_folder = _skill_folder_for(storage_folder, package)
             if check_package:
                 project_name = _check_package_source(package_file.stem, package, package_folder, issues)
                 registered_name = package.package_name or project_name
@@ -79,15 +83,15 @@ class ConjuryDoctorService:
                     expected_tool_names.add(registered_name)
 
             for skill_path in selected_skills:
-                skill_folder = package_folder / skill_path.rel_path
-                if not skill_folder.is_dir():
-                    issues.append(f"{package_file.stem}: Skill folder is missing: {skill_folder}")
-                elif not (skill_folder / "SKILL.md").is_file():
-                    issues.append(f"{package_file.stem}: SKILL.md is missing: {skill_folder / 'SKILL.md'}")
+                skill_source = skill_folder / skill_path.rel_path
+                if not skill_source.is_dir():
+                    issues.append(f"{package_file.stem}: Skill folder is missing: {skill_source}")
+                elif not (skill_source / "SKILL.md").is_file():
+                    issues.append(f"{package_file.stem}: SKILL.md is missing: {skill_source / 'SKILL.md'}")
 
                 skill_link = skills_folder / skill_path.skill_name
                 try:
-                    link_exists = link_creator.validate_directory_link_for_removal(skill_folder, skill_link)
+                    link_exists = link_creator.validate_directory_link_for_removal(skill_source, skill_link)
                 except OSError as error:
                     issues.append(f"{package_file.stem}: Invalid Skill link {skill_link}: {error}")
                 else:
@@ -159,20 +163,23 @@ def _prepare_prune_actions(package_name: str | None, skill_name: str | None) -> 
     actions: list[_PruneAction] = []
     for package_file, package, selected_skills in selected_packages:
         package_folder = _package_folder_for(storage_folder, package)
+        skill_folder = _skill_folder_for(storage_folder, package)
         missing_package_source = not package_folder.is_dir() or not (package_folder / "pyproject.toml").is_file()
         if missing_package_source and skill_name is None:
             skill_paths = tuple(package.skill_paths)
-            if _can_remove_skill_links(package_folder, skill_paths, skills_folder, link_creator):
-                actions.append(_PruneAction(package_file, package, package_folder, skill_paths, remove_package=True))
+            if _can_remove_skill_links(skill_folder, skill_paths, skills_folder, link_creator):
+                actions.append(
+                    _PruneAction(package_file, package, package_folder, skill_folder, skill_paths, remove_package=True)
+                )
             continue
 
         broken_skill_paths: list[SkillPath] = []
         for skill_path in selected_skills:
-            skill_folder = package_folder / skill_path.rel_path
-            skill_is_broken = not skill_folder.is_dir() or not (skill_folder / "SKILL.md").is_file()
+            skill_source = skill_folder / skill_path.rel_path
+            skill_is_broken = not skill_source.is_dir() or not (skill_source / "SKILL.md").is_file()
             skill_link = skills_folder / skill_path.skill_name
             try:
-                link_exists = link_creator.validate_directory_link_for_removal(skill_folder, skill_link)
+                link_exists = link_creator.validate_directory_link_for_removal(skill_source, skill_link)
             except OSError:
                 continue
             if skill_is_broken or not link_exists:
@@ -184,6 +191,7 @@ def _prepare_prune_actions(package_name: str | None, skill_name: str | None) -> 
                     package_file,
                     package,
                     package_folder,
+                    skill_folder,
                     tuple(broken_skill_paths),
                     remove_package=False,
                 )
@@ -216,7 +224,7 @@ def _execute_prune_action(action: _PruneAction) -> None:
     links_to_remove: list[tuple[Path, Path]] = []
     skills_folder = _agents_skills_folder()
     for skill_path in action.skill_paths:
-        source = action.package_folder / skill_path.rel_path
+        source = action.skill_folder / skill_path.rel_path
         destination = skills_folder / skill_path.skill_name
         try:
             if link_creator.validate_directory_link_for_removal(source, destination):

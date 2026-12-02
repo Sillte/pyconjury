@@ -29,6 +29,14 @@ def _package_folder_for(storage: PyconjuryStorage, package: PackageSkills) -> Pa
     return package.package_link.path
 
 
+def _skill_folder_for(storage: PyconjuryStorage | Path, package: PackageSkills) -> Path:
+    if isinstance(package.package_link, GithubPackageURL):
+        source = GitHubLocalStorage.parse_package_url(package.package_link.url)
+        github_folder = storage.github_folder if isinstance(storage, PyconjuryStorage) else storage / "github"
+        return source.checkout_folder(github_folder)
+    return package.package_link.path
+
+
 def _read_package_name(package_folder: Path) -> str:
     pyproject_path = package_folder / "pyproject.toml"
     try:

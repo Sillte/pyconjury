@@ -154,6 +154,9 @@ def test_install_github_monorepo_package_registers_and_uses_subdirectory(
     package_folder = repository_folder / "packages" / "tool"
     package_folder.mkdir(parents=True)
     create_public_repository(package_folder)
+    root_skill_folder = repository_folder / "skills" / "repository-wide"
+    root_skill_folder.mkdir(parents=True)
+    (root_skill_folder / "SKILL.md").write_text("Run `uvx sample --help`.", encoding="utf-8")
     source_url = "git+https://github.com/example/monorepo@main#subdirectory=packages/tool"
     skills_folder = tmp_path / ".agents" / "skills"
     fetched_urls: list[tuple[str, bool]] = []
@@ -165,8 +168,10 @@ def test_install_github_monorepo_package_registers_and_uses_subdirectory(
         return repository_folder
 
     def validate_directory_link(target: Path, link_path: Path) -> None:
-        assert target == package_folder / "skills" / "public"
-        assert link_path == skills_folder / "public"
+        assert (target, link_path) in {
+            (package_folder / "skills" / "public", skills_folder / "public"),
+            (root_skill_folder, skills_folder / "repository-wide"),
+        }
 
     monkeypatch.setenv("PYCONJURY_HOME", str(storage_folder))
     monkeypatch.setattr("pyconjury.models.github_storage.GitHubLocalStorage.fetch", fake_fetch)
@@ -190,12 +195,18 @@ def test_install_github_monorepo_package_registers_and_uses_subdirectory(
 
     assert result.package_link == GithubPackageURL(url=source_url)
     assert result.package_name == "sample"
-    assert result.skill_paths == [SkillPath(rel_path=Path("skills/public"))]
+    assert result.skill_paths == [
+        SkillPath(rel_path=Path("packages/tool/skills/public")),
+        SkillPath(rel_path=Path("skills/repository-wide")),
+    ]
     assert fetched_urls == [(source_url, True)]
     assert installed_sources == [
         "git+https://github.com/example/monorepo@main#subdirectory=packages/tool"
     ]
-    assert created_links == [(package_folder / "skills" / "public", skills_folder / "public")]
+    assert created_links == [
+        (package_folder / "skills" / "public", skills_folder / "public"),
+        (root_skill_folder, skills_folder / "repository-wide"),
+    ]
     assert PackageSkills.from_toml_file(storage_folder / "monorepo--ref-main--packages%2Ftool.toml") == result
     assert GitHubLocalStorage.package_folder(storage_folder / "github", source_url) == package_folder
     assert ConjuryDoctorService().check() == []

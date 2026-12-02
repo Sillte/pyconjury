@@ -32,6 +32,49 @@ sample-admin = "sample.admin:main"
     assert SkillSearcher(tmp_path).get_cli_commands() == ["sample", "sample-admin"]
 
 
+def test_get_cli_commands_reads_uv_workspace_member_scripts(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        """
+[project]
+name = "workspace-root"
+version = "0.1.0"
+
+[tool.uv.workspace]
+members = ["packages/*"]
+exclude = ["packages/ignored"]
+""",
+        encoding="utf-8",
+    )
+    member = tmp_path / "packages" / "tool"
+    member.mkdir(parents=True)
+    (member / "pyproject.toml").write_text(
+        """
+[project]
+name = "workspace-tool"
+version = "0.1.0"
+
+[project.scripts]
+workspace-tool = "workspace_tool.cli:main"
+""",
+        encoding="utf-8",
+    )
+    ignored = tmp_path / "packages" / "ignored"
+    ignored.mkdir()
+    (ignored / "pyproject.toml").write_text(
+        """
+[project]
+name = "ignored"
+version = "0.1.0"
+
+[project.scripts]
+ignored = "ignored.cli:main"
+""",
+        encoding="utf-8",
+    )
+
+    assert SkillSearcher(tmp_path).get_cli_commands() == ["workspace-tool"]
+
+
 def test_get_cli_commands_returns_empty_when_project_has_no_scripts(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
         """

@@ -45,6 +45,7 @@ class ConjuryInstallService:
         return self._install_package(
             storage,
             package_folder,
+            repository_folder,
             GithubPackageURL(url=url),
             github_source.tool_source,
             force,
@@ -57,17 +58,20 @@ class ConjuryInstallService:
         if not (package_folder / "pyproject.toml").is_file():
             raise PyConjuryError(f"Local path is not a Python project with pyproject.toml: {package_folder}")
         storage = PyconjuryStorage.from_storage_folder()
-        return self._install_package(storage, package_folder, LocalPackagePath(path=package_folder), package_folder, force)
+        return self._install_package(
+            storage, package_folder, package_folder, LocalPackagePath(path=package_folder), package_folder, force
+        )
 
     def _install_package(
         self,
         storage: PyconjuryStorage,
         package_folder: Path,
+        skill_folder: Path,
         package_link: PackageLink,
         install_source: str | Path,
         force: bool,
     ) -> PackageSkills:
-        plan = self._prepare_install(storage, package_folder, package_link, install_source, force)
+        plan = self._prepare_install(storage, package_folder, skill_folder, package_link, install_source, force)
         self._execute_install(storage, plan)
         return plan.package_skills
 
@@ -75,11 +79,12 @@ class ConjuryInstallService:
         self,
         storage: PyconjuryStorage,
         package_folder: Path,
+        skill_folder: Path,
         package_link: PackageLink,
         install_source: str | Path,
         force: bool,
     ) -> _InstallPlan:
-        searcher = SkillSearcher(package_folder)
+        searcher = SkillSearcher(skill_folder, cli_package_folders=(package_folder,))
         skill_paths = searcher.infer_public_skill_paths()
         if not skill_paths:
             raise PyConjuryError(f"No public Skills with an installed CLI command were found in {install_source}.")
@@ -109,7 +114,7 @@ class ConjuryInstallService:
         links_to_remove: list[tuple[Path, Path]] = []
         if force and existing_package is not None:
             for existing_skill in existing_package.skill_paths:
-                source = package_folder / existing_skill.rel_path
+                source = skill_folder / existing_skill.rel_path
                 destination = skills_folder / existing_skill.skill_name
                 try:
                     link_exists = link_creator.validate_directory_link_for_removal(source, destination)
@@ -121,7 +126,7 @@ class ConjuryInstallService:
         replaceable_destinations = {destination for _, destination in links_to_remove}
         links = tuple(
             (
-                package_folder / skill_path.rel_path,
+                skill_folder / skill_path.rel_path,
                 skills_folder / skill_path.skill_name,
             )
             for skill_path in skill_paths

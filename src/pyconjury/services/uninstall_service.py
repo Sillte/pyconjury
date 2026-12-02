@@ -13,6 +13,7 @@ from .service_helpers import (
     _normalize_package_name,
     _package_folder_for,
     _read_package_name,
+    _skill_folder_for,
 )
 
 
@@ -92,7 +93,7 @@ class ConjuryUninstallService:
         skills_folder = _agents_skills_folder()
         links = [
             (
-                _package_folder_for(storage, package) / skill_path.rel_path,
+                _skill_folder_for(storage, package) / skill_path.rel_path,
                 skills_folder / skill_path.skill_name,
             )
             for package_key, package in selected_packages

@@ -98,6 +98,10 @@ so `pyconjury doctor` can report incomplete state; use its findings to repair
 the installation manually.
 
 The Python project must have a `[project.scripts]` table in `pyproject.toml`.
+When installing a uv workspace root, CLI commands declared by its workspace
+members are also considered. When installing a GitHub repository member with
+`#subdirectory=...`, Skills are searched across the entire repository and
+stored relative to the repository root.
 A `SKILL.md` is treated as public when it invokes one of those commands using
 `uvx` or `uv tool run`, optionally with `--from <package>`, or when a fenced
 code block contains a line beginning with one of those commands (optionally

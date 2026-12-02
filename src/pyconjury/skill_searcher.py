@@ -8,8 +8,9 @@ from pyconjury.models.links import SkillPath
 
 
 class SkillSearcher:
-    def __init__(self, package_folder: Path) -> None:
+    def __init__(self, package_folder: Path, *, cli_package_folders: Sequence[Path] = ()) -> None:
         self._package_folder = package_folder
+        self._cli_package_folders = cli_package_folders
         self._name_to_folder = self._construct_skill_paths()
 
     @property
@@ -86,10 +87,26 @@ class SkillSearcher:
         return False
 
     def get_cli_commands(self) -> Sequence[str]:
-        pyproject_path = self._package_folder / "pyproject.toml"
+        commands = set(self._read_cli_commands(self._package_folder))
+        for package_folder in self._cli_package_folders:
+            commands.update(self._read_cli_commands(package_folder))
+        workspace = self._read_workspace(self._package_folder)
+        if workspace is None:
+            return sorted(commands)
+
+        members, excludes = workspace
+        for member_pattern in members:
+            for member_folder in self._package_folder.glob(member_pattern):
+                if not member_folder.is_dir() or self._is_excluded_member(member_folder, excludes):
+                    continue
+                commands.update(self._read_cli_commands(member_folder))
+
+        return sorted(commands)
+
+    def _read_cli_commands(self, package_folder: Path) -> Sequence[str]:
+        pyproject_path = package_folder / "pyproject.toml"
         if not pyproject_path.exists():
             return []
-
         with pyproject_path.open("rb") as pyproject_file:
             project_metadata = tomllib.load(pyproject_file)
 
@@ -102,3 +119,35 @@ class SkillSearcher:
             raise ValueError(f"Invalid [project.scripts] table in {pyproject_path}.")
 
         return sorted(scripts)
+
+    def _read_workspace(self, package_folder: Path) -> tuple[Sequence[str], Sequence[str]] | None:
+        pyproject_path = package_folder / "pyproject.toml"
+        if not pyproject_path.exists():
+            return None
+
+        with pyproject_path.open("rb") as pyproject_file:
+            project_metadata = tomllib.load(pyproject_file)
+
+        tool = project_metadata.get("tool", {})
+        uv = tool.get("uv", {}) if isinstance(tool, dict) else {}
+        if uv is not None and not isinstance(uv, dict):
+            raise ValueError(f"Invalid [tool.uv] table in {pyproject_path}.")
+        workspace = uv.get("workspace") if isinstance(uv, dict) else None
+        if workspace is None:
+            return None
+        if not isinstance(workspace, dict):
+            raise ValueError(f"Invalid [tool.uv.workspace] table in {pyproject_path}.")
+
+        members = workspace.get("members", [])
+        excludes = workspace.get("exclude", [])
+        if not _are_string_sequences(members) or not _are_string_sequences(excludes):
+            raise ValueError(f"Invalid workspace members or exclude in {pyproject_path}.")
+        return members, excludes
+
+    def _is_excluded_member(self, member_folder: Path, excludes: Sequence[str]) -> bool:
+        relative_member = member_folder.relative_to(self._package_folder)
+        return any(relative_member.match(pattern) for pattern in excludes)
+
+
+def _are_string_sequences(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)

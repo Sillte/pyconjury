@@ -7,7 +7,7 @@ from pyconjury.models.links import SkillPath
 from pyconjury.models.package_skills import PackageSkills
 from pyconjury.models.storage import PyconjuryStorage
 
-from .service_helpers import _agents_skills_folder, _package_folder_for, _read_package_name
+from .service_helpers import _agents_skills_folder, _package_folder_for, _read_package_name, _skill_folder_for
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,6 @@ class ConjuryRemoveSkillService:
             )
 
         package_key, package, selected_skill = matches[0]
-        package_folder = _package_folder_for(storage, package)
         remaining_skill_paths = [
             skill_path for skill_path in package.skill_paths if skill_path != selected_skill
         ]
@@ -57,7 +56,7 @@ class ConjuryRemoveSkillService:
             skill_paths=remaining_skill_paths,
             package_name=package.package_name,
         )
-        source = package_folder / selected_skill.rel_path
+        source = _skill_folder_for(storage, package) / selected_skill.rel_path
         destination = _agents_skills_folder() / selected_skill.skill_name
         link_creator = create_default_file_system_link_creator()
         try:
